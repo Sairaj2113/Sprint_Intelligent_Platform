@@ -25,6 +25,7 @@ from app.services.structured_evidence_service import (
     StructuredTraceLinkEvidence,
 )
 from app.schemas.employee_performance import EmployeePerformanceReport
+from app.schemas.employee_contribution_report import EmployeeContributionReport
 
 
 class EvidenceContextError(Exception):
@@ -155,6 +156,7 @@ class BoundedEvidenceContext:
     requirements: list[StructuredRequirementEvidence] = field(default_factory=list)
     trace_links: list[StructuredTraceLinkEvidence] = field(default_factory=list)
     employee_performance: EmployeePerformanceReport | None = None
+    employee_contribution_report: EmployeeContributionReport | None = None
 
 
 def _deduplicate_warnings(warnings: list[str]) -> list[str]:
@@ -172,6 +174,7 @@ def _filter_sources(
     requirement_ids: set[UUID],
     trace_link_ids: set[UUID],
     include_employee_performance: bool = False,
+    include_employee_contribution: bool = False,
 ) -> list[EvidenceSource]:
     retained: list[EvidenceSource] = []
     for source in sources:
@@ -191,6 +194,9 @@ def _filter_sources(
             source.source_type == EvidenceSourceType.TRACEABILITY and source.record_id in trace_link_ids
         ) or (
             source.source_type == EvidenceSourceType.KPI and include_employee_performance
+        ) or (
+            source.source_type == EvidenceSourceType.CONTRIBUTION
+            and include_employee_contribution
         )
         if include:
             retained.append(source)
@@ -279,10 +285,21 @@ def rebuild_bounded_evidence_context(
         test_ids={item.id for item in tests},
         deployment_ids={item.id for item in deployments},
         comment_ids={item.id for item in comments},
-        chunk_ids={item.chunk_id for item in documents},
+        chunk_ids={
+            *{item.chunk_id for item in documents},
+            *(
+                item.source_chunk_id
+                for item in getattr(
+                    context.employee_contribution_report,
+                    "canonical_requirement_document_context",
+                    (),
+                )
+            ),
+        },
         requirement_ids={item.id for item in requirements},
         trace_link_ids={item.id for item in trace_links},
         include_employee_performance=context.employee_performance is not None,
+        include_employee_contribution=context.employee_contribution_report is not None,
     )
     stats = EvidenceContextStats(
         available_issues=context.stats.available_issues,
@@ -390,6 +407,7 @@ def rebuild_bounded_evidence_context(
         requires_complete_evidence=context.requires_complete_evidence,
         required_evidence_categories=context.required_evidence_categories,
         employee_performance=context.employee_performance,
+        employee_contribution_report=context.employee_contribution_report,
     )
 
 
@@ -430,10 +448,23 @@ def build_bounded_evidence_context(
         test_ids={item.id for item in tests},
         deployment_ids={item.id for item in deployments},
         comment_ids={item.id for item in comments},
-        chunk_ids={item.chunk_id for item in documents},
+        chunk_ids={
+            *{item.chunk_id for item in documents},
+            *(
+                item.source_chunk_id
+                for item in getattr(
+                    getattr(structured, "employee_contribution_report", None),
+                    "canonical_requirement_document_context",
+                    (),
+                )
+            ),
+        },
         requirement_ids=retained_requirement_ids,
         trace_link_ids={item.id for item in trace_links},
         include_employee_performance=getattr(structured, "employee_performance", None) is not None,
+        include_employee_contribution=(
+            getattr(structured, "employee_contribution_report", None) is not None
+        ),
     )
 
     counts = (
@@ -476,12 +507,18 @@ def build_bounded_evidence_context(
             included=len(documents),
         ),
         requirements=_category_coverage(
-            selected=structured is not None and getattr(hybrid, "needs_verified_traceability_evidence", False),
+            selected=structured is not None and (
+                getattr(hybrid, "needs_verified_traceability_evidence", False)
+                or getattr(hybrid, "needs_employee_contribution_evidence", False)
+            ),
             available=len(available_requirements),
             included=len(requirements),
         ),
         trace_links=_category_coverage(
-            selected=structured is not None and getattr(hybrid, "needs_verified_traceability_evidence", False),
+            selected=structured is not None and (
+                getattr(hybrid, "needs_verified_traceability_evidence", False)
+                or getattr(hybrid, "needs_employee_contribution_evidence", False)
+            ),
             available=len(available_trace_links),
             included=len(trace_links),
         ),
@@ -530,6 +567,11 @@ def build_bounded_evidence_context(
         ),
         employee_performance=(
             getattr(structured, "employee_performance", None)
+            if structured is not None
+            else None
+        ),
+        employee_contribution_report=(
+            getattr(structured, "employee_contribution_report", None)
             if structured is not None
             else None
         ),

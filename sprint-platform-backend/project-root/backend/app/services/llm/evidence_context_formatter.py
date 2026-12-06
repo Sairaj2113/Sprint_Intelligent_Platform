@@ -37,6 +37,7 @@ def format_evidence_context(context: BoundedEvidenceContext) -> FormattedEvidenc
         _append_optional(lines, "Sprint references", ", ".join(sprint_references))
 
     lines.extend(_format_employee_performance(context))
+    lines.extend(_format_employee_contribution(context))
 
     if _uses_requirement_delivery_grouping(context):
         lines.extend(_format_requirement_delivery(context))
@@ -165,6 +166,90 @@ def _format_employee_performance(context: BoundedEvidenceContext) -> list[str]:
         if average is not None:
             _append_optional(lines, f"Average {label.lower()} hours", average)
     lines.append("Performance evidence limitations:")
+    lines.extend(f"- {limitation}" for limitation in report.limitations)
+    return lines
+
+
+def _format_employee_contribution(context: BoundedEvidenceContext) -> list[str]:
+    """Render only Phase 14A current-assignment report facts without inference."""
+    report = getattr(context, "employee_contribution_report", None)
+    if report is None:
+        return []
+    source = next(
+        (item for item in context.sources if _source_type(item) == "CONTRIBUTION"),
+        None,
+    )
+    lines = ["", "EMPLOYEE CONTRIBUTION EVIDENCE"]
+    _append_optional(lines, "Citation ID", getattr(source, "source_id", None))
+    _append_optional(lines, "Employee code", report.employee.employee_code)
+    _append_optional(lines, "Employee name", report.employee.name)
+    _append_optional(lines, "Project key", report.project.project_key)
+    _append_optional(lines, "Scope kind", report.scope.kind)
+    _append_optional(lines, "Scope sprint", report.scope.sprint_name)
+    _append_optional(lines, "Scope definition", report.scope.definition)
+
+    assigned = ", ".join(
+        f"{item.issue_key} ({_value(item.current_status)})"
+        for item in report.currently_assigned_issues
+    )
+    _append_optional(lines, "Currently assigned issue records", assigned)
+    _append_optional(
+        lines,
+        "Currently assigned issues recorded as DONE",
+        ", ".join(report.currently_assigned_issue_keys_recorded_done),
+    )
+    current_sprints = ", ".join(
+        f"{item.name} ({_value(item.status)})" for item in report.current_sprint_context
+    )
+    _append_optional(lines, "Current sprint context", current_sprints)
+
+    coverage = report.evidence_coverage
+    lines.append(
+        "Report evidence coverage: "
+        f"current assignment issue records={coverage.current_assignment_issue_records_included}; "
+        f"authored comments={coverage.authored_comment_count}; "
+        f"linked test evidence={coverage.linked_test_evidence_count}; "
+        f"linked deployment evidence={coverage.linked_deployment_evidence_count}; "
+        f"explicit requirement connections={coverage.explicit_requirement_connection_count}; "
+        f"canonical requirement document contexts={coverage.canonical_requirement_document_context_count}; "
+        f"count bounded={_value(coverage.count_bounded)}"
+    )
+    connection_keys = ", ".join(
+        item.requirement_key for item in report.explicit_requirement_connections
+    )
+    _append_optional(lines, "Persisted requirement keys in explicit report connections", connection_keys)
+
+    trace_sources = {
+        source.record_id: source
+        for source in context.sources
+        if _source_type(source) == "TRACEABILITY"
+    }
+    for connection in report.explicit_requirement_connections:
+        trace_source = trace_sources.get(connection.trace_link_id)
+        if trace_source is None:
+            continue
+        lines.append(
+            f"Explicit persisted relationship [{trace_source.source_id}]: "
+            f"{connection.requirement_key} | {_value(connection.trace_link_kind)} | "
+            f"currently assigned issue {connection.issue_key}"
+        )
+
+    document_sources = {
+        source.chunk_id: source
+        for source in context.sources
+        if _source_type(source) == "DOCUMENT"
+    }
+    for item in report.canonical_requirement_document_context:
+        document_source = document_sources.get(item.source_chunk_id)
+        if document_source is None:
+            continue
+        lines.append(
+            f"Canonical requirement document context [{document_source.source_id}]: "
+            f"{item.requirement_key} | {item.document_title} | "
+            f"{_value(item.document_type)} | chunk {item.chunk_index}"
+        )
+
+    lines.append("Contribution report limitations:")
     lines.extend(f"- {limitation}" for limitation in report.limitations)
     return lines
 

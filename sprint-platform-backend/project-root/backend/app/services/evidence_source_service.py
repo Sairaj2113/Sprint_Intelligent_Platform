@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models import DocumentType
 from app.schemas.employee_performance import EmployeePerformanceReport
+from app.schemas.employee_contribution_report import EmployeeContributionReport
 from app.services.hybrid_evidence_service import (
     HybridEvidenceError,
     HybridEvidencePackage,
@@ -20,6 +21,7 @@ from app.services.hybrid_evidence_service import (
 
 class EvidenceSourceType(str, Enum):
     KPI = "KPI"
+    CONTRIBUTION = "CONTRIBUTION"
     ISSUE = "ISSUE"
     TEST = "TEST"
     DEPLOYMENT = "DEPLOYMENT"
@@ -57,6 +59,7 @@ class EvidenceSource:
     metadata: dict[str, Any]
     requirement_key: str | None = None
     employee_performance: EmployeePerformanceReport | None = None
+    employee_contribution_report: EmployeeContributionReport | None = None
 
 
 @dataclass(frozen=True)
@@ -89,6 +92,7 @@ def _append_source(
     section_title: str | None = None,
     metadata: dict[str, Any] | None = None,
     employee_performance: EmployeePerformanceReport | None = None,
+    employee_contribution_report: EmployeeContributionReport | None = None,
 ) -> None:
     if deduplication_key in seen:
         return
@@ -96,6 +100,7 @@ def _append_source(
     counters[source_type] += 1
     label = {
         EvidenceSourceType.KPI: "KPI",
+        EvidenceSourceType.CONTRIBUTION: "CONTRIB",
         EvidenceSourceType.ISSUE: "ISSUE",
         EvidenceSourceType.TEST: "TEST",
         EvidenceSourceType.DEPLOYMENT: "DEPLOY",
@@ -121,6 +126,7 @@ def _append_source(
             section_title=section_title,
             metadata=metadata or {},
             employee_performance=employee_performance,
+            employee_contribution_report=employee_contribution_report,
         )
     )
 
@@ -154,7 +160,35 @@ def build_evidence_sources(evidence: HybridEvidencePackage) -> list[EvidenceSour
                 },
                 employee_performance=performance_report,
             )
+        contribution_report = getattr(structured, "employee_contribution_report", None)
+        if contribution_report is not None:
+            _append_source(
+                sources, seen_by_type[EvidenceSourceType.CONTRIBUTION], counters,
+                source_type=EvidenceSourceType.CONTRIBUTION,
+                deduplication_key=(
+                    f"employee-contribution:{contribution_report.employee.id}:"
+                    f"{contribution_report.scope.kind}:"
+                    f"{contribution_report.scope.sprint_id or ''}"
+                ),
+                project_key=evidence.project_key,
+                record_id=contribution_report.employee.id,
+                title=(
+                    "Deterministic current-assignment contribution report for "
+                    f"{contribution_report.employee.employee_code}"
+                ),
+                metadata={
+                    "employee_code": contribution_report.employee.employee_code,
+                    "scope_kind": contribution_report.scope.kind,
+                    "sprint_id": contribution_report.scope.sprint_id,
+                    "attribution_basis": "CURRENT_ASSIGNMENT",
+                },
+                employee_contribution_report=contribution_report,
+            )
         issue_keys_by_id = {issue.id: issue.issue_key for issue in structured.issues}
+        if contribution_report is not None:
+            issue_keys_by_id.update(
+                {item.issue_id: item.issue_key for item in contribution_report.authored_comments}
+            )
         for issue in structured.issues:
             _append_source(
                 sources, seen_by_type[EvidenceSourceType.ISSUE], counters,
@@ -243,6 +277,24 @@ def build_evidence_sources(evidence: HybridEvidencePackage) -> list[EvidenceSour
                 requirement_key=link.requirement_key,
                 metadata={"requirement_id": link.requirement_id, "target_type": link.target_type, "target_id": link.target_id},
             )
+        if contribution_report is not None:
+            for item in contribution_report.canonical_requirement_document_context:
+                _append_source(
+                    sources, seen_by_type[EvidenceSourceType.DOCUMENT], counters,
+                    source_type=EvidenceSourceType.DOCUMENT,
+                    deduplication_key=item.source_chunk_id,
+                    project_key=evidence.project_key,
+                    record_id=item.source_chunk_id,
+                    title=item.document_title,
+                    requirement_key=item.requirement_key,
+                    document_id=item.document_id,
+                    chunk_id=item.source_chunk_id,
+                    chunk_index=item.chunk_index,
+                    document_type=item.document_type,
+                    page_number=item.page_number,
+                    section_title=item.section_title,
+                    metadata={"context_basis": item.context_basis.value},
+                )
 
     if evidence.document_evidence is not None:
         for result in evidence.document_evidence.results:

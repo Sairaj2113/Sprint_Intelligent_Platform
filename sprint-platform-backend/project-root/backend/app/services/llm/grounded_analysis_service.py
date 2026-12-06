@@ -31,6 +31,15 @@ from app.services.llm.employee_performance_narrative import (
     render_employee_performance_narrative,
     validate_employee_performance_narrative_plan,
 )
+from app.services.llm.employee_contribution_narrative import (
+    EmployeeContributionNarrativePlan,
+    EmployeeContributionNarrativeValidationError,
+    build_employee_contribution_fact_inventory,
+    build_employee_contribution_selection_prompt,
+    has_employee_contribution_evidence,
+    render_employee_contribution_narrative,
+    validate_employee_contribution_narrative_plan,
+)
 from app.services.llm.grounded_answer import GroundedAnswer
 from app.services.llm.grounding_prompt import build_grounding_system_prompt
 from app.services.llm.input_budget_service import (
@@ -121,6 +130,30 @@ def analyze_grounded_question(
             ValueError,
             ValidationError,
             EmployeePerformanceNarrativeValidationError,
+        ) as error:
+            raise GroundedAnalysisOutputError() from error
+    elif has_employee_contribution_evidence(bounded_context):
+        inventory = build_employee_contribution_fact_inventory(bounded_context)
+        generation = llm_service.generate(
+            LLMGenerationRequest(
+                system_prompt=system_prompt,
+                user_prompt=build_employee_contribution_selection_prompt(question, inventory),
+                temperature=0,
+            )
+        )
+        try:
+            plan = EmployeeContributionNarrativePlan.model_validate_json(generation.content)
+            selected_facts = validate_employee_contribution_narrative_plan(
+                plan,
+                inventory,
+                formatted_context,
+            )
+            answer = render_employee_contribution_narrative(selected_facts, inventory)
+        except (
+            TypeError,
+            ValueError,
+            ValidationError,
+            EmployeeContributionNarrativeValidationError,
         ) as error:
             raise GroundedAnalysisOutputError() from error
     else:

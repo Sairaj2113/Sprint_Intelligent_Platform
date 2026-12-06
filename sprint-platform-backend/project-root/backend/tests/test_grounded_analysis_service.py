@@ -21,6 +21,11 @@ from app.services.llm.employee_performance_narrative import (
     EmployeePerformanceNarrativeFact,
     PerformanceNarrativeSection,
 )
+from app.services.llm.employee_contribution_narrative import (
+    ContributionNarrativeSection,
+    EmployeeContributionFactInventory,
+    EmployeeContributionNarrativeFact,
+)
 from app.services.llm.grounded_answer import GroundedAnswer
 
 
@@ -255,6 +260,60 @@ class GroundedAnalysisServiceTests(unittest.TestCase):
             patch.object(service, "_prepare_budgeted_context", return_value=(Mock(), FORMATTED)),
             patch.object(service, "has_employee_performance_evidence", return_value=True),
             patch.object(service, "build_employee_performance_fact_inventory", return_value=inventory),
+        ):
+            with self.assertRaises(service.GroundedAnalysisOutputError):
+                service.analyze_grounded_question(QUESTION, Mock(), llm)
+        self.assertEqual(len(llm.requests), 1)
+
+    def test_employee_contribution_path_calls_once_and_renders_backend_owned_answer(self) -> None:
+        selection_json = """{
+          "current_assignment": ["assignment.recorded"],
+          "documented_activity": [],
+          "test_evidence": [],
+          "deployment_evidence": [],
+          "requirement_connections": [],
+          "document_context": [],
+          "limitations": []
+        }"""
+        llm = FakeLLMService(selection_json)
+        inventory = EmployeeContributionFactInventory(
+            facts=(EmployeeContributionNarrativeFact(
+                "assignment.recorded", ContributionNarrativeSection.CURRENT_ASSIGNMENT,
+                "The contribution report records one current assignment.", ("ISSUE-2",),
+            ),),
+            baseline_limitations=(),
+        )
+        rendered = GroundedAnswer.model_validate({
+            "answer": "Current Assignment\n- The contribution report records one current assignment.",
+            "claims": [{"statement": "The contribution report records one current assignment.", "source_ids": ["ISSUE-2"]}],
+            "limitations": [],
+        })
+        with (
+            patch.object(service, "_prepare_budgeted_context", return_value=(Mock(), FORMATTED)),
+            patch.object(service, "has_employee_performance_evidence", return_value=False),
+            patch.object(service, "has_employee_contribution_evidence", return_value=True),
+            patch.object(service, "build_employee_contribution_fact_inventory", return_value=inventory),
+            patch.object(service, "build_employee_contribution_selection_prompt", return_value="contribution selection") as prompt,
+            patch.object(service, "validate_employee_contribution_narrative_plan", return_value=inventory.facts) as validator,
+            patch.object(service, "render_employee_contribution_narrative", return_value=rendered) as renderer,
+        ):
+            result = service.analyze_grounded_question(QUESTION, Mock(), llm)
+
+        self.assertEqual(len(llm.requests), 1)
+        self.assertEqual(llm.requests[0].user_prompt, "contribution selection")
+        prompt.assert_called_once_with(QUESTION, inventory)
+        validator.assert_called_once()
+        renderer.assert_called_once_with(inventory.facts, inventory)
+        self.assertEqual(result.answer, rendered)
+
+    def test_invalid_employee_contribution_selection_is_controlled(self) -> None:
+        llm = FakeLLMService("not json")
+        inventory = EmployeeContributionFactInventory((), ())
+        with (
+            patch.object(service, "_prepare_budgeted_context", return_value=(Mock(), FORMATTED)),
+            patch.object(service, "has_employee_performance_evidence", return_value=False),
+            patch.object(service, "has_employee_contribution_evidence", return_value=True),
+            patch.object(service, "build_employee_contribution_fact_inventory", return_value=inventory),
         ):
             with self.assertRaises(service.GroundedAnalysisOutputError):
                 service.analyze_grounded_question(QUESTION, Mock(), llm)

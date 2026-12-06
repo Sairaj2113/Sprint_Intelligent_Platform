@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Comment, Deployment, Document, DocumentChunk, Employee, Issue, IssueHistory, Project, ProjectMember, Requirement, RequirementTraceLink, Sprint, TestResult
 from app.schemas.contribution import EmployeeContributionEvidence
+from app.schemas.employee_contribution_report import EmployeeContributionReport
 from app.schemas.employee_performance import EmployeePerformanceReport
 from app.schemas.kpi import (
     AggregateDurationMetrics,
@@ -24,6 +25,7 @@ from app.schemas.kpi import (
 )
 from app.schemas.workflow import ProjectWorkflowEvidenceResponse, SprintWorkflowEvidenceResponse
 from app.services.contribution_service import build_employee_contribution_evidence
+from app.services.employee_contribution_report_service import build_employee_contribution_report
 from app.services.employee_performance_service import EmployeePerformanceService
 from app.services.kpi_service import (
     calculate_aggregate_duration_metrics,
@@ -182,6 +184,7 @@ class StructuredEvidencePackage:
     kpis: StructuredKpiEvidence
     warnings: list[str]
     employee_performance: EmployeePerformanceReport | None = None
+    employee_contribution_report: EmployeeContributionReport | None = None
 
     @property
     def issue_count(self) -> int:
@@ -307,6 +310,7 @@ def build_structured_evidence(
     sprint_reference: str | None = None,
     include_verified_traceability: bool = False,
     include_employee_performance: bool = False,
+    include_employee_contribution: bool = False,
 ) -> StructuredEvidencePackage:
     """Build a factual evidence package from bulk project-scoped database records."""
     project = db.scalar(select(Project).where(Project.project_key == project_key))
@@ -360,6 +364,9 @@ def build_structured_evidence(
 
     requirements: list[StructuredRequirementEvidence] = []
     trace_links: list[StructuredTraceLinkEvidence] = []
+    requirement_rows: list[tuple[Requirement, DocumentChunk, Document]] = []
+    all_requirements: list[StructuredRequirementEvidence] = []
+    requirement_keys: dict[UUID, str] = {}
     requirement_models_by_id: dict[UUID, Requirement] = {}
     trace_link_models: list[RequirementTraceLink] = []
     if include_verified_traceability or include_employee_performance:
@@ -370,7 +377,7 @@ def build_structured_evidence(
                 .join(Document, DocumentChunk.document_id == Document.id)
                 .where(Requirement.project_id == project.id)
                 .order_by(Requirement.requirement_key, Requirement.id)
-            )
+            ).all()
         )
         requirement_models_by_id = {
             requirement.id: requirement for requirement, _, _ in requirement_rows
@@ -436,6 +443,70 @@ def build_structured_evidence(
         if include_employee_performance and employee is not None
         else None
     )
+
+    employee_contribution_report: EmployeeContributionReport | None = None
+    if include_employee_contribution and employee is not None:
+        contribution_issue_statement = (
+            select(Issue)
+            .where(Issue.project_id == project.id)
+            .order_by(Issue.created_at, Issue.issue_key)
+        )
+        if sprint is not None:
+            contribution_issue_statement = contribution_issue_statement.where(
+                Issue.sprint_id == sprint.id
+            )
+        contribution_scope_issues = list(db.scalars(contribution_issue_statement))
+        _, contribution_tests, contribution_deployments, contribution_comments = (
+            _load_related_evidence(db, [item.id for item in contribution_scope_issues])
+        )
+        canonical_sources_by_requirement_id = {
+            requirement.id: (chunk, document)
+            for requirement, chunk, document in requirement_rows
+        }
+        sprints_by_id = {item.id: item for item in sprints}
+        employee_contribution_report = build_employee_contribution_report(
+            employee,
+            project,
+            contribution_scope_issues,
+            contribution_comments,
+            contribution_tests,
+            contribution_deployments,
+            trace_link_models,
+            requirement_models_by_id,
+            canonical_sources_by_requirement_id,
+            sprints_by_id,
+            sprint=sprint,
+        )
+        # Direct employee-authored comments can concern a project issue that is
+        # not currently assigned to the employee.  Retain those source records
+        # for the report without changing the issue-assignment evidence scope.
+        known_comment_ids = {item.id for item in comments}
+        comments.extend(
+            item
+            for item in contribution_comments
+            if item.employee_id == employee.id and item.id not in known_comment_ids
+        )
+        comments.sort(key=lambda item: (item.created_at, item.id))
+        # An employee contribution question may request traceability, but it
+        # remains scoped to relationships represented by that employee's
+        # deterministic report.  Do not expand it into the project's complete
+        # traceability graph merely because the query mentions requirements.
+        connected_requirement_ids = {
+            item.requirement_id
+            for item in employee_contribution_report.explicit_requirement_connections
+        }
+        connected_trace_ids = {
+            item.trace_link_id
+            for item in employee_contribution_report.explicit_requirement_connections
+        }
+        requirements = [
+            item for item in all_requirements if item.id in connected_requirement_ids
+        ]
+        trace_links = [
+            _trace_link_evidence(db, link, requirement_keys)
+            for link in trace_link_models
+            if link.id in connected_trace_ids
+        ]
 
     contribution = (
         build_employee_contribution_evidence(
@@ -603,6 +674,7 @@ def build_structured_evidence(
         kpis=_build_kpis(project, sprint, issues, histories_by_issue),
         warnings=warnings,
         employee_performance=employee_performance,
+        employee_contribution_report=employee_contribution_report,
     )
 
 

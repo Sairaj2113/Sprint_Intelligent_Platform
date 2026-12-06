@@ -41,6 +41,25 @@ supplied persistence records support. Cite KPI-n for the report's aggregate
 metric and aggregate requirement-connection values; cite ISSUE-n, TEST-n,
 DEPLOY-n, COMMENT-n, REQ-n, or TRACE-n when making a factual claim about a
 particular underlying record or explicit relationship.
+When supplied, CONTRIB-n evidence is a deterministic current-assignment
+employee contribution report, not a claim of implementation ownership,
+productivity, effort, or complete historical contribution. CONTRIB-n may
+support only its report-level fields: currently assigned issue records and
+current statuses, issues currently recorded as DONE, authored-comment counts,
+linked-test and linked-deployment evidence counts, current sprint context,
+explicit requirement-connection counts and persisted requirement keys,
+coverage, and deterministic limitations. CURRENT_ASSIGNMENT does not establish
+sole implementation or ownership. A current DONE status does not establish who
+completed the issue. Linked TEST-n evidence does not establish testing
+authorship; linked DEPLOY-n evidence does not establish deployment authorship.
+An explicit requirement connection does not establish requirement ownership,
+complete implementation, historical assignment, or historical sprint
+membership. For a factual claim about a particular issue, comment, test,
+deployment, requirement, canonical document, or explicit
+requirement-to-issue relationship, cite the corresponding retained ISSUE-n,
+COMMENT-n, TEST-n, DEPLOY-n, REQ-n, DOC-n, or TRACE-n evidence where
+applicable. Semantic document evidence is contextual only and never proves
+employee contribution.
 
 DOCUMENT AND DELIVERY EVIDENCE BOUNDARIES
 Document evidence may establish documented requirements, design, testing,
@@ -69,7 +88,7 @@ specific fact.
 
 CITATION GROUNDING
 Use only source IDs supplied in the evidence context, such as ISSUE-n, TEST-n,
-DEPLOY-n, COMMENT-n, DOC-n, REQ-n, TRACE-n, and KPI-n. Do not invent, alter, renumber, or fabricate
+DEPLOY-n, COMMENT-n, DOC-n, REQ-n, TRACE-n, KPI-n, and CONTRIB-n. Do not invent, alter, renumber, or fabricate
 source IDs. Project-specific factual claims should cite their supporting source
 IDs.
 

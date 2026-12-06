@@ -53,4 +53,5 @@ def classify_project_query(
         requires_complete_evidence=result.requires_complete_evidence,
         required_evidence_categories=list(result.required_evidence_categories),
         needs_employee_performance_evidence=result.needs_employee_performance_evidence,
+        needs_employee_contribution_evidence=result.needs_employee_contribution_evidence,
     )

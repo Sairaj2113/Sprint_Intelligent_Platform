@@ -89,11 +89,25 @@ EMPLOYEE_REFERENCE_PATTERNS = (
     r"\bcontribution\s+of\s+([A-Za-z][A-Za-z0-9]*(?:\s+[A-Za-z][A-Za-z'-]*)?)\b",
     r"\b(?:issues?|tickets?)\s+(?:were\s+)?assigned\s+to\s+([A-Za-z][A-Za-z0-9]*(?:\s+[A-Za-z][A-Za-z'-]*)?)\b",
     r"\b(?:was\s+)?([A-Za-z][A-Za-z0-9]*)'s\s+sprint\b",
+    r"\bwhat\s+has\s+([A-Za-z][A-Za-z0-9]*(?:\s+[A-Za-z][A-Za-z'-]*)?)\s+contributed\b",
+    r"\bwhich\s+(?:features?|capabilities)\s+has\s+([A-Za-z][A-Za-z0-9]*(?:\s+[A-Za-z][A-Za-z'-]*)?)\s+worked\s+on\b",
+    r"\bwhat\s+work\s+has\s+([A-Za-z][A-Za-z0-9]*(?:\s+[A-Za-z][A-Za-z'-]*)?)\s+completed\b",
+    r"\bwhat\s+documented\s+project\s+work\s+is\s+connected\s+to\s+([A-Za-z][A-Za-z0-9]*(?:\s+[A-Za-z][A-Za-z'-]*)?)\b",
+    r"\bwhich\s+requirements?\s+are\s+connected\s+to\s+([A-Za-z][A-Za-z0-9]*(?:\s+[A-Za-z][A-Za-z'-]*)?)(?:[â€™']s)?\s+work\b",
 )
 
 
 EMPLOYEE_CONTEXT_SIGNALS = ("feature", "features", "capability", "capabilities", "system")
 EMPLOYEE_PERFORMANCE_SIGNALS = ("performance", "perform", "performed", "kpi", "kpis", "completion rate", "assigned issues")
+EMPLOYEE_CONTRIBUTION_SIGNALS = (
+    "contribution",
+    "contribute",
+    "contributed",
+    "worked on",
+    "work has",
+    "documented project work",
+    "connected to",
+)
 
 
 @dataclass(frozen=True)
@@ -112,6 +126,7 @@ class QueryIntentResult:
     required_evidence_categories: tuple[str, ...] = ()
     needs_verified_traceability_evidence: bool = False
     needs_employee_performance_evidence: bool = False
+    needs_employee_contribution_evidence: bool = False
 
 
 def _has_signal(query: str, signal: str) -> bool:
@@ -222,6 +237,19 @@ def _is_employee_performance_query(query: str, employee_reference: str | None) -
     )
 
 
+def _is_employee_contribution_query(
+    query: str,
+    employee_reference: str | None,
+    *,
+    is_employee_performance: bool,
+) -> bool:
+    """Route explicit employee work-context questions without changing KPI intent."""
+    if employee_reference is None or is_employee_performance:
+        return False
+    normalized = query.casefold()
+    return any(signal in normalized for signal in EMPLOYEE_CONTRIBUTION_SIGNALS)
+
+
 def _evidence_flags(intent: QueryIntent) -> tuple[bool, bool]:
     return (
         intent in (QueryIntent.STRUCTURED, QueryIntent.HYBRID),
@@ -229,7 +257,11 @@ def _evidence_flags(intent: QueryIntent) -> tuple[bool, bool]:
     )
 
 
-def _needs_verified_traceability_evidence(query: str, intent: QueryIntent) -> bool:
+def _needs_verified_traceability_evidence(
+    query: str,
+    intent: QueryIntent,
+    employee_reference: str | None = None,
+) -> bool:
     """Route only explicit requirement-to-delivery requests to persisted links."""
     if intent is not QueryIntent.HYBRID:
         return False
@@ -240,6 +272,14 @@ def _needs_verified_traceability_evidence(query: str, intent: QueryIntent) -> bo
             r"requirements?\s+(?:have|with).*(?:delivered|implemented|supporting))\b",
             query,
             re.IGNORECASE,
+        )
+        or (
+            employee_reference is not None
+            and re.search(
+                r"\brequirements?\b.*\bconnected\b.*\b(?:work|contribution)\b",
+                query,
+                re.IGNORECASE,
+            )
         )
     )
 
@@ -253,8 +293,15 @@ def classify_query_intent(query: str) -> QueryIntentResult:
     needs_employee_performance_evidence = _is_employee_performance_query(
         query, employee_reference
     )
+    needs_employee_contribution_evidence = _is_employee_contribution_query(
+        query,
+        employee_reference,
+        is_employee_performance=needs_employee_performance_evidence,
+    )
     structured_signals = _matched_signals(query, STRUCTURED_SIGNALS)
     document_signals = _matched_signals(query, DOCUMENT_SIGNALS)
+    if needs_employee_contribution_evidence and not structured_signals:
+        structured_signals.append("employee_contribution")
     if _is_employee_context_query(query, employee_reference):
         if not structured_signals:
             structured_signals.append("employee_contribution_context")
@@ -272,7 +319,9 @@ def classify_query_intent(query: str) -> QueryIntentResult:
         matched_signals.append("default_hybrid")
 
     needs_structured_evidence, needs_document_evidence = _evidence_flags(intent)
-    needs_verified_traceability_evidence = _needs_verified_traceability_evidence(query, intent)
+    needs_verified_traceability_evidence = _needs_verified_traceability_evidence(
+        query, intent, employee_reference
+    )
     sprint_references = _extract_sprint_references(query)
     if needs_employee_performance_evidence and not sprint_references:
         named_sprint = _extract_named_performance_sprint_reference(query)
@@ -286,6 +335,7 @@ def classify_query_intent(query: str) -> QueryIntentResult:
         needs_document_evidence=needs_document_evidence,
         needs_verified_traceability_evidence=needs_verified_traceability_evidence,
         needs_employee_performance_evidence=needs_employee_performance_evidence,
+        needs_employee_contribution_evidence=needs_employee_contribution_evidence,
         employee_reference=employee_reference,
         sprint_reference=sprint_references[0] if len(sprint_references) == 1 else None,
         document_types=_extract_document_types(query),

@@ -26,3 +26,4 @@ class QueryIntentResponse(BaseModel):
     requires_complete_evidence: bool
     required_evidence_categories: list[str]
     needs_employee_performance_evidence: bool = False
+    needs_employee_contribution_evidence: bool = False

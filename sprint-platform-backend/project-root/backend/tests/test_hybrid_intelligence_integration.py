@@ -285,6 +285,7 @@ def _rd_session() -> FixtureSession:
 
 def _source_pattern(source_type: EvidenceSourceType) -> str:
     return {
+        EvidenceSourceType.CONTRIBUTION: r"CONTRIB-[1-9]\d*",
         EvidenceSourceType.ISSUE: r"ISSUE-[1-9]\d*",
         EvidenceSourceType.TEST: r"TEST-[1-9]\d*",
         EvidenceSourceType.DEPLOYMENT: r"DEPLOY-[1-9]\d*",
@@ -310,7 +311,13 @@ def _assert_stats(test_case: unittest.TestCase, context: object) -> None:
 
 
 def _assert_source_integrity(test_case: unittest.TestCase, context: object) -> None:
+    contribution_report = getattr(context, "employee_contribution_report", None)
     expected = {
+        EvidenceSourceType.CONTRIBUTION: (
+            {contribution_report.employee.id}
+            if contribution_report is not None
+            else set()
+        ),
         EvidenceSourceType.ISSUE: {item.id for item in context.issues},
         EvidenceSourceType.TEST: {item.id for item in context.tests},
         EvidenceSourceType.DEPLOYMENT: {item.id for item in context.deployments},
