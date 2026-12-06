@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import type {
   EmployeeContributionEvidence,
+  EmployeeContributionReport,
   EmployeePerformanceReport,
   ProjectKpiResponse,
   ProjectWorkflowEvidenceResponse,
@@ -22,6 +23,17 @@ export async function getEmployeeContribution(projectKey: string, employeeId: st
 
 export async function getSprintEmployeeContribution(projectKey: string, sprintId: string, employeeId: string): Promise<EmployeeContributionEvidence> {
   return (await apiClient.get(`/projects/${projectKey}/sprints/${sprintId}/employees/${employeeId}/contribution`)).data;
+}
+
+// Phase 14A deterministic contribution report. Note the PLURAL `/contributions`
+// path: the singular `/contribution` endpoints above return the older
+// EmployeeContributionEvidence shape and must not be used for this report.
+export async function getEmployeeContributionReport(projectKey: string, employeeId: string): Promise<EmployeeContributionReport> {
+  return (await apiClient.get(`/projects/${projectKey}/employees/${employeeId}/contributions`)).data;
+}
+
+export async function getSprintEmployeeContributionReport(projectKey: string, sprintId: string, employeeId: string): Promise<EmployeeContributionReport> {
+  return (await apiClient.get(`/projects/${projectKey}/sprints/${sprintId}/employees/${employeeId}/contributions`)).data;
 }
 
 export async function getEmployeePerformance(projectKey: string, employeeId: string): Promise<EmployeePerformanceReport> {

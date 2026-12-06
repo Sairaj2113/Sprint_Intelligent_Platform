@@ -2,10 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 
 import {
   getEmployeeContribution,
+  getEmployeeContributionReport,
   getEmployeePerformance,
   getProjectKpis,
   getProjectWorkflow,
   getSprintEmployeeContribution,
+  getSprintEmployeeContributionReport,
   getSprintEmployeePerformance,
   getSprintKpis,
   getSprintWorkflow,
@@ -25,6 +27,14 @@ export function useEmployeeContribution(projectKey: string | undefined, employee
 
 export function useSprintEmployeeContribution(projectKey: string | undefined, sprintId: string | undefined, employeeId: string | undefined) {
   return useQuery({ queryKey: ["sprint-employee-contribution", projectKey, sprintId, employeeId], queryFn: () => getSprintEmployeeContribution(projectKey!, sprintId!, employeeId!), enabled: Boolean(projectKey && sprintId && employeeId) });
+}
+
+export function useEmployeeContributionReport(projectKey: string | undefined, employeeId: string | undefined) {
+  return useQuery({ queryKey: ["employee-contribution-report", projectKey, employeeId, "project"], queryFn: () => getEmployeeContributionReport(projectKey!, employeeId!), enabled: Boolean(projectKey && employeeId) });
+}
+
+export function useSprintEmployeeContributionReport(projectKey: string | undefined, sprintId: string | undefined, employeeId: string | undefined) {
+  return useQuery({ queryKey: ["employee-contribution-report", projectKey, employeeId, "sprint", sprintId], queryFn: () => getSprintEmployeeContributionReport(projectKey!, sprintId!, employeeId!), enabled: Boolean(projectKey && sprintId && employeeId) });
 }
 
 export function useEmployeePerformance(projectKey: string | undefined, employeeId: string | undefined) {

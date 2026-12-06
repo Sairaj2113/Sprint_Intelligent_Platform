@@ -6,6 +6,7 @@ type IntelligenceSourceCardProps = {
 
 const sourceTypeLabels: Record<GroundedAnalysisSource["source_type"], string> = {
   KPI: "Recorded KPI",
+  CONTRIBUTION: "Contribution Report",
   ISSUE: "Issue",
   TEST: "Test Result",
   DEPLOYMENT: "Deployment",
@@ -51,6 +52,7 @@ export function IntelligenceSourceCard({ source }: IntelligenceSourceCardProps) 
 
       <dl className="mt-5 grid gap-x-5 gap-y-4 sm:grid-cols-2">
         {source.issue_key ? <SourceField label="Issue" value={source.issue_key} /> : null}
+        {source.requirement_key ? <SourceField label="Requirement" value={source.requirement_key} /> : null}
         {source.document_type ? <SourceField label="Document type" value={formatLabel(source.document_type)} /> : null}
         {source.section_title ? <SourceField label="Section" value={source.section_title} /> : null}
         {source.page_number !== null ? <SourceField label="Page" value={source.page_number} /> : null}

@@ -396,6 +396,154 @@ export type EmployeePerformanceReport = {
   limitations: string[];
 };
 
+// Phase 14A deterministic contribution report.
+// Mirrors backend app/schemas/employee_contribution_report.py (served by the
+// plural `/contributions` endpoints). This is a current-assignment evidence
+// context, not an evaluation: it contains no scores, ratings, or rankings.
+
+export type ContributionAttributionBasis = "CURRENT_ASSIGNMENT";
+
+export type ContributionLinkBasis =
+  | "LINKED_TO_CURRENTLY_ASSIGNED_ISSUE"
+  | "EXPLICIT_REQUIREMENT_TRACE"
+  | "CANONICAL_REQUIREMENT_SOURCE";
+
+export type RequirementTraceLinkKind =
+  | "IMPLEMENTED_BY_ISSUE"
+  | "VERIFIED_BY_TEST"
+  | "RELEASED_BY_DEPLOYMENT";
+
+export type ContributionEmployee = {
+  id: string;
+  employee_code: string;
+  name: string;
+  role: string | null;
+  department: string | null;
+};
+
+export type ContributionProject = {
+  id: string;
+  project_key: string;
+  name: string;
+};
+
+export type ContributionScope = {
+  kind: "PROJECT" | "SPRINT";
+  sprint_id: string | null;
+  sprint_name: string | null;
+  definition: string;
+};
+
+export type CurrentSprintContext = {
+  id: string;
+  name: string;
+  status: SprintStatus;
+};
+
+export type CurrentlyAssignedIssueContribution = {
+  issue_id: string;
+  issue_key: string;
+  title: string;
+  issue_type: IssueType;
+  current_status: IssueStatus;
+  current_sprint_id: string | null;
+  current_sprint_name: string | null;
+  attribution_basis: ContributionAttributionBasis;
+  is_currently_recorded_done: boolean;
+};
+
+export type AuthoredCommentContribution = {
+  comment_id: string;
+  issue_id: string;
+  issue_key: string;
+  content: string;
+  created_at: string;
+};
+
+export type LinkedTestContribution = {
+  test_result_id: string;
+  issue_id: string;
+  issue_key: string;
+  link_basis: ContributionLinkBasis;
+  testing_status: TestingStatus;
+  test_cases_total: number | null;
+  test_cases_passed: number | null;
+  bugs_found: number | null;
+  reopened_count: number | null;
+  testing_notes: string | null;
+  tested_at: string | null;
+};
+
+export type LinkedDeploymentContribution = {
+  deployment_id: string;
+  issue_id: string;
+  issue_key: string;
+  link_basis: ContributionLinkBasis;
+  deployment_status: DeploymentStatus;
+  environment: string | null;
+  deployment_date: string | null;
+  production_notes: string | null;
+  production_incidents: string | null;
+};
+
+export type TraceVerificationMetadata = {
+  verified_by_id: string;
+  verified_at: string;
+};
+
+export type ExplicitRequirementConnection = {
+  requirement_id: string;
+  requirement_key: string;
+  requirement_statement: string;
+  issue_id: string;
+  issue_key: string;
+  trace_link_id: string;
+  trace_link_kind: RequirementTraceLinkKind;
+  connection_basis: ContributionLinkBasis;
+  trace_verification: TraceVerificationMetadata;
+};
+
+export type CanonicalRequirementDocumentContext = {
+  requirement_id: string;
+  requirement_key: string;
+  source_chunk_id: string;
+  document_id: string;
+  document_title: string;
+  document_type: DocumentType;
+  chunk_index: number;
+  page_number: number | null;
+  section_title: string | null;
+  content: string;
+  context_basis: ContributionLinkBasis;
+};
+
+export type ContributionEvidenceCoverage = {
+  current_assignment_issue_count: number;
+  current_assignment_issue_records_included: number;
+  authored_comment_count: number;
+  linked_test_evidence_count: number;
+  linked_deployment_evidence_count: number;
+  explicit_requirement_connection_count: number;
+  canonical_requirement_document_context_count: number;
+  count_bounded: boolean;
+};
+
+export type EmployeeContributionReport = {
+  employee: ContributionEmployee;
+  project: ContributionProject;
+  scope: ContributionScope;
+  currently_assigned_issues: CurrentlyAssignedIssueContribution[];
+  currently_assigned_issue_keys_recorded_done: string[];
+  current_sprint_context: CurrentSprintContext[];
+  authored_comments: AuthoredCommentContribution[];
+  linked_test_evidence: LinkedTestContribution[];
+  linked_deployment_evidence: LinkedDeploymentContribution[];
+  explicit_requirement_connections: ExplicitRequirementConnection[];
+  canonical_requirement_document_context: CanonicalRequirementDocumentContext[];
+  evidence_coverage: ContributionEvidenceCoverage;
+  limitations: string[];
+};
+
 export type DeliveryStage =
   | "TODO"
   | "DEVELOPMENT"
@@ -534,6 +682,7 @@ export type GenerationMetadata = {
 
 export type GroundedAnalysisSourceType =
   | "KPI"
+  | "CONTRIBUTION"
   | "ISSUE"
   | "TEST"
   | "DEPLOYMENT"
@@ -547,6 +696,7 @@ export type GroundedAnalysisSource = {
   source_type: GroundedAnalysisSourceType;
   title: string;
   issue_key: string | null;
+  requirement_key: string | null;
   record_id: string | null;
   document_id: string | null;
   chunk_id: string | null;
